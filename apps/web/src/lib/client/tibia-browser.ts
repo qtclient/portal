@@ -219,6 +219,8 @@ type TibiaModule = {
 	qtclientFs?: { stats(): Promise<QtclientFsWorkerStats> };
 	/** browser/wasm_heap_stats.cpp — publishes Module.qtclientHeap. */
 	_qtclient_heap_stats_publish?: () => void;
+	/** browser/sprite_stats.cpp — appends sprite* fields on qtclientHeap. */
+	_qtclient_sprite_stats_publish?: () => void;
 	qtclientHeap?: Record<string, number>;
 	/** browser/qtclient_opfs_backend.cpp — publishes Module.qtclientFsMain. */
 	_qtclient_fs_stats_publish?: () => void;
@@ -239,6 +241,8 @@ type QtclientFsWorkerStats = {
 	nodes: number;
 	/** Async ops by "OP path", most called first (newer engines only). */
 	hotPaths?: { key: string; calls: number }[];
+	/** Sync READ bytes into wasm by path (newer engines only). */
+	hotReads?: { key: string; bytes: number; mb: number }[];
 };
 
 type QtLoadConfig = {
@@ -724,6 +728,11 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 		if (!mod?._qtclient_heap_stats_publish) return { heap: null };
 		try {
 			mod._qtclient_heap_stats_publish();
+			try {
+				mod._qtclient_sprite_stats_publish?.();
+			} catch {
+				/* sprite stats are optional on older tips */
+			}
 		} catch (err) {
 			return {
 				heap: `unavailable: ${err instanceof Error ? err.message : String(err)}`,
@@ -738,6 +747,12 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 				footprint: mb(h.mallocFootprint),
 				maxFootprint: mb(h.mallocMaxFootprint),
 				stack: mb(h.stackSize),
+				spriteCompressed: h.spriteCompressed ?? null,
+				spriteCacheSize: h.spriteCacheSize ?? null,
+				spriteCacheCapacity: h.spriteCacheCapacity ?? null,
+				spriteCacheSharedExternally: h.spriteCacheSharedExternally ?? null,
+				spriteDecodeFinished: h.spriteDecodeFinished ?? null,
+				spriteCacheMB: mb(h.spriteCacheImageBytes),
 			},
 		};
 	};
@@ -823,6 +838,12 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 					maxFootprint: h.maxFootprint ?? null,
 					sbrkTop: h.sbrkTop ?? null,
 					reserved: h.reserved ?? null,
+					spriteCompressed: h.spriteCompressed ?? null,
+					spriteCacheSize: h.spriteCacheSize ?? null,
+					spriteCacheCapacity: h.spriteCacheCapacity ?? null,
+					spriteCacheSharedExternally: h.spriteCacheSharedExternally ?? null,
+					spriteDecodeFinished: h.spriteDecodeFinished ?? null,
+					spriteCacheMB: h.spriteCacheMB ?? null,
 				};
 			},
 			readFs: async (): Promise<FsSnap | null> => {
@@ -835,6 +856,7 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 					readMb: mb(w.stats.bytesRead),
 					writtenMb: mb(w.stats.bytesWritten),
 					hotPaths: w.hotPaths ?? [],
+					hotReads: w.hotReads ?? [],
 				};
 			},
 		});

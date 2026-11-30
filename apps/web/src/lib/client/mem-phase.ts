@@ -20,6 +20,12 @@ export type HeapMb = {
 	maxFootprint: number | null;
 	sbrkTop: number | null;
 	reserved: number | null;
+	spriteCompressed?: number | null;
+	spriteCacheSize?: number | null;
+	spriteCacheCapacity?: number | null;
+	spriteCacheSharedExternally?: number | null;
+	spriteDecodeFinished?: number | null;
+	spriteCacheMB?: number | null;
 };
 
 export type FsSnap = {
@@ -28,6 +34,7 @@ export type FsSnap = {
 	readMb: number | null;
 	writtenMb: number | null;
 	hotPaths: { key: string; calls: number }[];
+	hotReads?: { key: string; bytes: number; mb: number }[];
 };
 
 type Sample = {
@@ -110,7 +117,12 @@ function jsDomSnap(): Sample['js'] {
 }
 
 function fmtHeap(h: HeapMb): string {
-	return `inUse=${h.inUse}MB maxFootprint=${h.maxFootprint}MB sbrkTop=${h.sbrkTop}MB reserved=${h.reserved}MB`;
+	const base = `inUse=${h.inUse}MB maxFootprint=${h.maxFootprint}MB sbrkTop=${h.sbrkTop}MB reserved=${h.reserved}MB`;
+	if (h.spriteDecodeFinished == null && h.spriteCacheSize == null) return base;
+	return (
+		base +
+		` | sprites decodeOk=${h.spriteDecodeFinished ?? '?'} cache=${h.spriteCacheSize ?? '?'}/${h.spriteCacheCapacity ?? '?'} cacheMB=${h.spriteCacheMB ?? '?'} extHold=${h.spriteCacheSharedExternally ?? '?'} compressed=${h.spriteCompressed ?? '?'}`
+	);
 }
 
 function delta(a: number | null, b: number | null): string {
@@ -121,7 +133,7 @@ function delta(a: number | null, b: number | null): string {
 
 function significantJump(prev: HeapMb | null, next: HeapMb): boolean {
 	if (!prev) return true;
-	const fields: (keyof HeapMb)[] = ['inUse', 'maxFootprint', 'sbrkTop'];
+	const fields = ['inUse', 'maxFootprint', 'sbrkTop'] as const;
 	for (const f of fields) {
 		const a = prev[f];
 		const b = next[f];
@@ -197,6 +209,12 @@ export function installMemPhase(opts: {
 				: '') +
 			` | buckets ${buckets}` +
 			(hotTop ? ` | hot ${hotTop}` : '') +
+			(fs?.hotReads?.length
+				? ` | reads ${fs.hotReads
+						.slice(0, 4)
+						.map((r) => `${r.key}=${r.mb}MB`)
+						.join(', ')}`
+				: '') +
 			` | dom nodes=${sample.js.nodes} canvas=${sample.js.canvases} px=${sample.js.canvasPx}`;
 		const flush = label === 'phase' || label === 'pagehide' || label === 'ready';
 		(flush ? diagFlush : diag)(line, {
