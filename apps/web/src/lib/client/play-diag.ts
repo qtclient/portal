@@ -336,6 +336,82 @@ function watchResources(): void {
 	po.observe({ type: 'resource', buffered: true });
 }
 
+/** A console line repeated this often within STORM_WINDOW_MS is a storm. */
+const STORM_THRESHOLD = 50;
+const STORM_WINDOW_MS = 1000;
+/** Report the same storm line again only after this quiet period. */
+const STORM_REPORT_EVERY_MS = 10000;
+const RECENT_LINES = 12;
+/** Qt's QEventLoop unwinding through an exception (C++ or a JS throw / unwind). */
+const QT_EXCEPTION_RE = /caught an exception thrown from an event handler/;
+
+/**
+ * Watch the console the engine prints to (Emscripten out/err). Safari usually
+ * kills the tab after these, so both land in the persisted ring with a flush:
+ * the Qt event-loop exception (with a JS stack + the lines before it) and
+ * storms of one repeated line (a loop the engine is stuck in).
+ */
+function watchConsole(): void {
+	const recent: string[] = [];
+	const storms = new Map<string, { start: number; count: number; reported: number }>();
+	let inside = false;
+	const normalize = (text: string) =>
+		// Drop the engine's "[ 2026-12-14 11:30:38,560 ]" timestamp prefix.
+		text.replace(/^\[ \d{4}-\d\d-\d\d [\d:,]+ \] /, '').slice(0, 300);
+	const observe = (args: unknown[]) => {
+		const first = args[0];
+		if (typeof first !== 'string' || first.startsWith('[play.diag')) return;
+		const line = normalize(first);
+		const t = now();
+		if (QT_EXCEPTION_RE.test(line)) {
+			diagWarn(
+				'qt event-loop exception',
+				{
+					line,
+					stack: new Error().stack?.slice(0, 1500),
+					recent: recent.slice(),
+				},
+				{ flush: true },
+			);
+		}
+		const storm = storms.get(line);
+		if (!storm || t - storm.start > STORM_WINDOW_MS) {
+			storms.set(line, { start: t, count: 1, reported: storm?.reported ?? 0 });
+		} else if (++storm.count === STORM_THRESHOLD && t - storm.reported > STORM_REPORT_EVERY_MS) {
+			storm.reported = t;
+			diagWarn(
+				'console.storm',
+				{
+					line,
+					perSecond: Math.round((storm.count * 1000) / Math.max(1, t - storm.start)),
+					stack: new Error().stack?.slice(0, 1500),
+				},
+				{ flush: true },
+			);
+		}
+		if (storms.size > 500) storms.clear();
+		if (recent[recent.length - 1] !== line) {
+			recent.push(line);
+			if (recent.length > RECENT_LINES) recent.shift();
+		}
+	};
+	for (const level of ['log', 'info', 'warn', 'error'] as const) {
+		const orig = console[level].bind(console);
+		console[level] = (...args: unknown[]) => {
+			orig(...args);
+			if (inside) return;
+			inside = true;
+			try {
+				observe(args);
+			} catch {
+				/* diagnostics never break the page */
+			} finally {
+				inside = false;
+			}
+		};
+	}
+}
+
 /**
  * Install once per /play document. Dumps the previous boot's breadcrumbs first
  * (those are the ones that matter after a Safari kill/reload).
@@ -366,6 +442,7 @@ export function installPlayDiag(): () => void {
 	diag('boot', { ...deviceSnapshot(), href: location.href });
 	patchFetch();
 	watchResources();
+	watchConsole();
 
 	(window as Window & { __qtclientDiag?: unknown }).__qtclientDiag = {
 		dump: () => {
