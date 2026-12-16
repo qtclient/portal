@@ -242,7 +242,10 @@ export function installMemPhase(opts: {
 		const text = args
 			.map((a) => (typeof a === 'string' ? a : ''))
 			.join(' ');
-		if (!text) return;
+		// Not our own diagnostics: a mem.tick line lists hot files such as
+		// appearances-*.dat and pinned the phase at "appearances" for the
+		// whole session.
+		if (!text || text.startsWith('[play.diag')) return;
 		for (const rule of PHASE_RULES) {
 			if (rule.re.test(text)) {
 				notePhase(rule.phase, text.replace(/\s+/g, ' ').slice(0, 160));

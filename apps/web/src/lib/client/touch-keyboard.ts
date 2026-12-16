@@ -5,7 +5,8 @@
  * QWasmInputContext sizes `.qt-window-input-element` to the focused field and
  * marks it `data-qt-text-field`; QWasmSuspendResumeControl focuses it during a
  * touch on that field (iOS raises the keyboard only on the gesture stack), so
- * taps and drags anywhere else never open the keyboard. Enter on a "next"
+ * taps and drags anywhere else never open the keyboard. Closing is Qt's call:
+ * QWasmWindow closes it on a tap outside the focused field. Enter on a "next"
  * field moves focus to the following one; the input stays `type=text`.
  *
  * This module only records `ime.*` breadcrumbs for /play diagnostics and keeps
@@ -21,6 +22,34 @@ function deepActiveElement(): Element | null {
 	return active;
 }
 
+/** Qt's screen lives in an open shadow root under #qt-shadow-container. */
+export function qtShadowRoots(): ShadowRoot[] {
+	const roots: ShadowRoot[] = [];
+	for (const host of document.querySelectorAll('#qt-shadow-container'))
+		if (host.shadowRoot) roots.push(host.shadowRoot);
+	return roots;
+}
+
+export function qtInputElements(): HTMLInputElement[] {
+	return qtShadowRoots().flatMap((root) => [
+		...root.querySelectorAll<HTMLInputElement>('.qt-window-input-element'),
+	]);
+}
+
+function describe(node: EventTarget | null): string | null {
+	if (!(node instanceof Element)) return null;
+	return `${node.tagName.toLowerCase()}.${[...node.classList].slice(0, 3).join('.')}`;
+}
+
+function line(snap: Record<string, unknown>, ...keys: string[]): string {
+	return keys.map((k) => `${k}=${JSON.stringify(snap[k])}`).join(' ');
+}
+
+/** Who moved focus: the first frames of the synchronous caller (JS or wasm). */
+function callerStack(): string {
+	return (new Error().stack ?? '').split('\n').slice(2, 8).join(' | ');
+}
+
 function keyboardShown(): boolean {
 	const vv = window.visualViewport;
 	return !!vv && window.innerHeight - vv.height * vv.scale > 120;
@@ -34,7 +63,7 @@ function imeSnapshot(input?: HTMLInputElement | null): Record<string, unknown> {
 		(active instanceof HTMLInputElement &&
 		active.classList.contains('qt-window-input-element')
 			? active
-			: document.querySelector<HTMLInputElement>('.qt-window-input-element'));
+			: (qtInputElements()[0] ?? null));
 	const box = el?.getBoundingClientRect();
 	return {
 		kb: keyboardShown(),
@@ -45,7 +74,7 @@ function imeSnapshot(input?: HTMLInputElement | null): Record<string, unknown> {
 		active:
 			active instanceof HTMLElement
 				? `${active.tagName.toLowerCase()}.${[...active.classList].slice(0, 3).join('.')}`
-				: active?.nodeName ?? null,
+				: (active?.nodeName ?? null),
 		inputMode: el?.inputMode ?? null,
 		field: el?.hasAttribute('data-qt-text-field') ?? false,
 		enterKeyHint: el?.enterKeyHint || null,
@@ -70,8 +99,23 @@ const observedInputs = new WeakSet<HTMLInputElement>();
 function observeImeInput(input: HTMLInputElement): void {
 	if (observedInputs.has(input)) return;
 	observedInputs.add(input);
-	input.addEventListener('focus', () => diag('ime.focus', imeSnapshot(input), { flush: true }));
-	input.addEventListener('blur', () => diag('ime.blur', imeSnapshot(input), { flush: true }));
+	// Numbers in the message itself: Safari's console collapses the data
+	// object to "Object" when logs are copied.
+	input.addEventListener('focus', () => {
+		const snap = imeSnapshot(input);
+		diag(`ime.focus ${line(snap, 'kb', 'field', 'box')}`, snap, {
+			flush: true,
+		});
+	});
+	input.addEventListener('blur', (event) => {
+		const snap = imeSnapshot(input);
+		const to = describe(event.relatedTarget);
+		diag(
+			`ime.blur to=${to ?? '-'} scrollY=${Math.round(window.scrollY)} ${line(snap, 'vv', 'box')} by ${callerStack()}`,
+			{ ...snap, to },
+			{ flush: true },
+		);
+	});
 	input.addEventListener('keydown', (event) => {
 		if (event.key === 'Enter') diag('ime.enter', imeSnapshot(input));
 	});
@@ -80,7 +124,10 @@ function observeImeInput(input: HTMLInputElement): void {
 			if (r.attributeName === 'inputmode' || r.attributeName === 'enterkeyhint')
 				diag(`ime.${r.attributeName}`, imeSnapshot(input));
 		}
-	}).observe(input, { attributes: true, attributeFilter: ['inputmode', 'enterkeyhint'] });
+	}).observe(input, {
+		attributes: true,
+		attributeFilter: ['inputmode', 'enterkeyhint'],
+	});
 }
 
 export function installSafePointerCapture(): () => void {
@@ -136,13 +183,21 @@ type ElementPrototypeWithMarker = typeof Element.prototype & {
 };
 
 export function installTouchKeyboardPriming(screen: HTMLElement): () => void {
-	const observeAll = () => {
-		for (const input of document.querySelectorAll<HTMLInputElement>('.qt-window-input-element'))
-			observeImeInput(input);
-	};
-	const onViewport = () => rateLimited('viewport', 500, () => diag('ime.viewport', imeSnapshot()));
+	// The inputs live in Qt's shadow root: observe it as well as the screen
+	// (where the shadow host appears).
+	const observedRoots = new WeakSet<ShadowRoot>();
+	const mo = new MutationObserver(() => observeAll());
+	function observeAll(): void {
+		for (const root of qtShadowRoots()) {
+			if (observedRoots.has(root)) continue;
+			observedRoots.add(root);
+			mo.observe(root, { childList: true, subtree: true });
+		}
+		for (const input of qtInputElements()) observeImeInput(input);
+	}
+	const onViewport = () =>
+		rateLimited('viewport', 500, () => diag('ime.viewport', imeSnapshot()));
 	window.visualViewport?.addEventListener('resize', onViewport);
-	const mo = new MutationObserver(observeAll);
 	mo.observe(screen, { childList: true, subtree: true });
 	observeAll();
 	diag('ime.hooks installed', imeSnapshot());

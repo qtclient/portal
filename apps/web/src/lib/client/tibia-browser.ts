@@ -37,6 +37,8 @@ import { diag, diagWarn } from './play-diag';
 import {
 	installSafePointerCapture,
 	installTouchKeyboardPriming,
+	qtInputElements,
+	qtShadowRoots,
 } from './touch-keyboard';
 import { attachViewMagnify } from './view-magnify';
 
@@ -433,7 +435,11 @@ export function hidePlayTransitionWhenPainted(opts?: {
 	const timeoutMs = opts?.timeoutMs ?? 4000;
 	const started = performance.now();
 	const tryHide = () => {
+		// Qt's window canvases live in its screen's shadow root.
 		const canvas =
+			qtShadowRoots().find((root) =>
+				root.querySelector('canvas.qt-window-canvas'),
+			) ??
 			document.querySelector('#tibia-screen canvas') ??
 			document.querySelector('#play-stage canvas.qt-window-canvas') ??
 			document.querySelector('#play-stage canvas:not(.backbuffer)');
@@ -764,9 +770,7 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 	};
 	const imeLine = (): string => {
 		try {
-			const input = document.querySelector<HTMLInputElement>(
-				'.qt-window-input-element',
-			);
+			const input = qtInputElements()[0];
 			const vv = window.visualViewport;
 			const kb =
 				!!vv && window.innerHeight - vv.height * vv.scale > 120;
