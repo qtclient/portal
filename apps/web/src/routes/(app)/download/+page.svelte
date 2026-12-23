@@ -32,6 +32,7 @@
 	const BUTTON_LABELS: Record<string, string> = {
 		exe: 'Download installer',
 		dmg: 'Download .dmg',
+		run: 'Download installer',
 		appimage: 'Download AppImage',
 		zip: 'Download .zip',
 	};
@@ -121,6 +122,12 @@
 								<code
 									>xattr -dr com.apple.quarantine /Applications/{appName}.app</code
 								>. Prefer the .dmg build when available.
+							</p>
+						{:else if platform.format === 'run'}
+							<p class="text-xs opacity-70">
+								Run it in a terminal as your normal user:
+								<code>sh {platform.file}</code>. It adds {appName} to your
+								applications menu.
 							</p>
 						{:else if platform.format === 'appimage'}
 							<p class="text-xs opacity-70">

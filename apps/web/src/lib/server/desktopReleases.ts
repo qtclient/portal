@@ -8,8 +8,8 @@ export const DESKTOP_PLATFORMS = [
 
 export type DesktopPlatform = (typeof DESKTOP_PLATFORMS)[number];
 
-/** Schema 1 published zips; schema 2 publishes installers (exe / dmg / appimage). */
-export type DesktopFormat = 'zip' | 'exe' | 'dmg' | 'appimage';
+/** Schema 1 published zips; schema 2 publishes installers (exe / dmg / run / appimage). */
+export type DesktopFormat = 'zip' | 'exe' | 'dmg' | 'run' | 'appimage';
 
 export type DesktopAsset = {
 	url: string;

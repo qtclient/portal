@@ -631,28 +631,12 @@ function crashText(text: string | undefined): string {
 	return detail;
 }
 
-function launcherCdnBase(assetBase: string): string {
-	// Launcher QNAM is CORS/PNA-fragile against loopback tip hosts
-	// (Cache-Control preflight from AlwaysNetwork). Same-origin /play/tip
-	// proxy keeps Module tip GETs on the portal origin; portal fetch still
-	// uses the absolute tip for the launcher package and pack staging.
-	try {
-		const u = new URL(assetBase, location.origin);
-		if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') {
-			return `${location.origin}/play/tip`;
-		}
-	} catch {
-		/* keep absolute tip */
-	}
-	return assetBase.replace(/\/+$/, '');
-}
-
 function loginEnvironment(opts: TibiaBootOptions): Record<string, string> {
 	// env > tip mods/<pack>/mod.json > CIP fallbacks. Always pin login to the
 	// play origin so a tip pack that still has local loginBase (CI stamp miss)
 	// cannot POST to 127.0.0.1 from production /play.
 	const origin = new URL(location.origin);
-	const tipCdn = launcherCdnBase(opts.assetBase);
+	const tipCdn = opts.assetBase.replace(/\/+$/, '');
 	const env: Record<string, string> = {
 		QTCLIENT_CLIENT_REVISION: opts.revision,
 		QTCLIENT_ASSET_BASE: tipCdn,
