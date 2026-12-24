@@ -45,8 +45,9 @@ import { attachViewMagnify } from './view-magnify';
 /** The client package the launcher installs (tip `directoryname`). */
 
 /**
- * sessionStorage: qtclient Play → game remount (Emscripten cannot re-init in-page).
- * Must match LauncherWindow::play() EM_ASM keys.
+ * sessionStorage: launcher ↔ game remount (Emscripten cannot re-init in-page).
+ * Must match the keys of qtclient's browser/page_handoff.cpp, which also hands
+ * the next engine its arguments (`tibia.play.arguments`, read by the engine).
  */
 export const PLAY_HANDOFF_KEY = 'tibia.play';
 /** Keep the launching overlay across the remount navigation. */
@@ -365,6 +366,15 @@ export function takePlayHandoff(): string | null {
 		return null;
 	} catch {
 		return null;
+	}
+}
+
+/** The engine closed to reload the page into the next one. */
+function playTransitionPending(): boolean {
+	try {
+		return sessionStorage.getItem(PLAY_TRANSITION_KEY) === '1';
+	} catch {
+		return false;
 	}
 }
 
@@ -1255,6 +1265,7 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 							},
 							{ flush: true },
 						);
+						if (!exit.crashed && playTransitionPending()) return;
 						const msg = exit.crashed
 							? crashText(exit.text)
 							: `Application exit${exit.code !== undefined ? ` (${exit.code})` : ''}`;

@@ -45,4 +45,9 @@ under the AppData path, not directly under HOME.
    like CipSoft's launcher starting the client. Game-only QML (never Widgets +
    QML together).
 
-Remount handoff: `tibia.play` (program path) / `tibia.play.transition`.
+4. Back to the launcher: the client's Restart (V-Sync, renderer, font), Manage
+   Clients and a failed asset close the game and reload without `tibia.play`.
+
+Remount handoff: `tibia.play` (program path) / `tibia.play.arguments` (JSON
+array the next engine takes, e.g. `--show-ui`, `--package-is-up-to-date`) /
+`tibia.play.transition`.
