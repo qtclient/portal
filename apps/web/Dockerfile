@@ -43,32 +43,36 @@ WORKDIR /repo/apps/web
 RUN bunx prisma generate \
 	&& bun run build
 
-FROM node:24-bookworm-slim AS runtime
+# rust-minidump `minidump-stackwalk` for crash symbolication. Upstream ships
+# Linux binaries for x86_64 only, so ARM hosts compile the same release.
+FROM debian:bookworm-slim AS stackwalk-amd64
+ARG STACKWALK_VERSION=0.27.0
+ARG STACKWALK_SHA256=0020324c54cc359596e927ee907204f4c8d4da6718765536edcabaa1622122ad
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+	&& f=minidump-stackwalk-x86_64-unknown-linux-gnu \
+	&& curl -fsSL -o /tmp/sw.tar.xz "https://github.com/rust-minidump/rust-minidump/releases/download/v${STACKWALK_VERSION}/${f}.tar.xz" \
+	&& echo "${STACKWALK_SHA256}  /tmp/sw.tar.xz" | sha256sum -c - \
+	&& tar -xJf /tmp/sw.tar.xz -C /tmp \
+	&& install -D -m 0755 "/tmp/${f}/minidump-stackwalk" /out/minidump-stackwalk
+
+FROM rust:1-bookworm AS stackwalk-arm64
+ARG STACKWALK_VERSION=0.27.0
+RUN cargo install minidump-stackwalk --version "${STACKWALK_VERSION}" --locked --root /tmp/sw \
+	&& install -D -m 0755 /tmp/sw/bin/minidump-stackwalk /out/minidump-stackwalk
 
 ARG TARGETARCH
-# rust-minidump `minidump-stackwalk` for crash symbolication (x86_64 only;
-# other arches run without it and mark desktop crash reports `failed`).
-ARG STACKWALK_VERSION=v0.27.0
-ARG STACKWALK_SHA256=0020324c54cc359596e927ee907204f4c8d4da6718765536edcabaa1622122ad
+FROM stackwalk-${TARGETARCH} AS stackwalk
+
+FROM node:24-bookworm-slim AS runtime
 
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
 	ca-certificates \
-	curl \
 	openssl \
-	xz-utils \
-	&& if [ "$TARGETARCH" = "amd64" ] || [ -z "$TARGETARCH" ]; then \
-		f=minidump-stackwalk-x86_64-unknown-linux-gnu; \
-		curl -fsSL -o /tmp/sw.tar.xz "https://github.com/rust-minidump/rust-minidump/releases/download/${STACKWALK_VERSION}/${f}.tar.xz" \
-		&& echo "${STACKWALK_SHA256}  /tmp/sw.tar.xz" | sha256sum -c - \
-		&& tar -xJf /tmp/sw.tar.xz -C /tmp \
-		&& install -m 0755 "/tmp/${f}/minidump-stackwalk" /usr/local/bin/minidump-stackwalk \
-		&& rm -rf /tmp/sw.tar.xz "/tmp/${f}"; \
-	fi \
-	&& apt-get purge -y curl xz-utils && apt-get autoremove -y \
 	&& apt-get clean && rm -rf /var/lib/apt/lists/*
 
+COPY --from=stackwalk /out/minidump-stackwalk /usr/local/bin/minidump-stackwalk
 COPY --from=build /repo/apps/web/build ./build
 COPY --from=build /repo/apps/web/package.json ./package.json
 COPY --from=build /repo/node_modules ./node_modules

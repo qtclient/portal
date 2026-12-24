@@ -2,7 +2,7 @@ import { runtimeAssetBase } from '#lib/server/runtimeEnv.js';
 
 /**
  * CDN bundle manifests (`latest/*.json`) hold URLs relative to the bundle
- * root so the same bundle can be served by the Coolify image or the local
+ * root so the same bundle can be served by the CDN image or the local
  * static tip (`QTCAAC_ASSET_BASE`). Always fetched from the tip origin.
  */
 

@@ -1,5 +1,5 @@
 /**
- * Runtime-only env for values that must follow Coolify/process env after build.
+ * Runtime-only env for values that must follow the process env after build.
  *
  * The image is built without a `.env`, and the entrypoint fills unset keys
  * from `.env.dist`.

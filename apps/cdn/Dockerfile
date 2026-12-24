@@ -1,5 +1,5 @@
 # Thin IdleOT CDN runtime — nginx + config only.
-# Site tree lives on the Coolify host at /data/idleot-cdn/html and is rsynced
+# Site tree lives on the host at /data/idleot-cdn/html and is rsynced
 # by scripts/sync-cdn.sh (mounted read-only at /usr/share/nginx/html).
 FROM nginx:1.27-alpine
 

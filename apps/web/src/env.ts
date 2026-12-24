@@ -2,7 +2,7 @@ import { defineEnvVars } from '@sveltejs/kit/env';
 
 /*
  * Every variable is runtime (`static` must stay false): the image is built
- * without a `.env` and Coolify injects config when the container starts.
+ * without a `.env` and the host injects config when the container starts.
  */
 const optional = (value: string | undefined) => value;
 
