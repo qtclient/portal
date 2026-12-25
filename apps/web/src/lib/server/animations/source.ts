@@ -4,7 +4,7 @@ import path from 'path';
 import { outfitImagesPath } from '#lib/server/animations/config.js';
 import { CdnSlice } from '#lib/server/cdnSlice.js';
 
-/** Outfit frames: `make extract` (tools/extract/outfits.py) → CDN `assets/outfits/`. */
+/** Outfit frames: qtclient `tools/publish/aac/outfits.py` → CDN `assets/outfits/`. */
 const slice = new CdnSlice('outfits', outfitImagesPath);
 const FILE_RE = /^\d+\/[\w-]+\.png$/;
 
