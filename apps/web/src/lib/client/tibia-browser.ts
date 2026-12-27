@@ -976,27 +976,30 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 	bag.defer(() => screen.remove());
 	// Pinch / ctrl+wheel CSS magnify — does not resize the Qt play box.
 	bag.defer(attachViewMagnify(screen));
-	// WebAudio starts suspended. Resume from the click itself; a Qt event
+	// WebAudio starts suspended. Resume from the DOM event itself; a Qt event
 	// delivered later is no longer a user gesture and the browser ignores it.
+	// For a finger the gesture is touchend / pointerup: iOS ignores pointerdown.
 	const resumeAudio = () => {
-		if ((window as unknown as { qtcSoundMuted?: boolean }).qtcSoundMuted)
-			return;
-		const root = (
-			window as unknown as {
-				miniaudio?: {
-					devices?: { webaudio?: { state?: string; resume?: () => void } }[];
-				};
-			}
-		).miniaudio;
-		for (const device of root?.devices ?? []) {
-			if (device.webaudio?.state === 'suspended') device.webaudio.resume?.();
+		const w = window as unknown as {
+			qtclientSoundMuted?: boolean;
+			miniaudio?: {
+				devices?: ({
+					webaudio?: { state?: string; resume?: () => Promise<void> };
+				} | null)[];
+			};
+		};
+		if (w.qtclientSoundMuted) return;
+		for (const device of w.miniaudio?.devices ?? []) {
+			const audio = device?.webaudio;
+			// 'suspended', or iOS's 'interrupted' after a call or another app.
+			if (audio && audio.state !== 'running')
+				audio.resume?.().catch(() => undefined);
 		}
 	};
-	const onGamePointer = () => {
-		resumeAudio();
-	};
-	screen.addEventListener('pointerdown', onGamePointer);
-	bag.defer(() => screen.removeEventListener('pointerdown', onGamePointer));
+	for (const type of ['touchend', 'pointerup', 'mousedown', 'keydown']) {
+		window.addEventListener(type, resumeAudio, true);
+		bag.defer(() => window.removeEventListener(type, resumeAudio, true));
+	}
 	// iOS: Qt releasePointerCapture NotFoundError kills WASM; guard until kit pin.
 	bag.defer(installSafePointerCapture());
 	// iOS: focus the IME input on the gesture stack (JSPI focuses it too late).

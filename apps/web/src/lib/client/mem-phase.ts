@@ -7,13 +7,13 @@
  * next paste points at assets vs QML vs sounds vs minimap rather than "world
  * enter" as a blob.
  *
- * - Detect phases from Qt console lines (gameserver / expedition / …).
+ * - Detect phases from Qt console lines (assets loaded / gameserver / in world).
  * - Sample often after gameUiReady; emit only on phase change or ≥3MB delta.
  * - Bucket tip-fs hotPaths by prefix; put every number in the message string
  *   (Safari collapses nested console objects when copied).
  */
 
-import { diag, diagFlush } from './play-diag';
+import { diag, diagFlush, onConsoleLine } from './play-diag';
 
 export type HeapMb = {
 	inUse: number | null;
@@ -53,15 +53,11 @@ type MemPhaseCtl = {
 };
 
 const PHASE_RULES: { re: RegExp; phase: string }[] = [
-	{ re: /Request connection to gameserver/i, phase: 'gameserver-request' },
+	{ re: /Request connection to gameserver  "/i, phase: 'gameserver-request' },
 	{ re: /Connected to gameserver/i, phase: 'gameserver-connected' },
-	{ re: /\[expedition\.diag\]\s+open\b/i, phase: 'expedition-open' },
-	{ re: /\[expedition\.diag\]\s+toggle open=true/i, phase: 'expedition-open' },
-	{ re: /\[expedition\.diag\]\s+area activated/i, phase: 'expedition-area' },
-	{ re: /\[expedition\.diag\]\s+selectArea/i, phase: 'expedition-area' },
-	{ re: /\[expedition\.diag\]\s+attachBrowseMap/i, phase: 'expedition-map' },
 	{ re: /Appearances|appearances\.dat|loading appearances/i, phase: 'appearances' },
-	{ re: /TSoundController|Play single shot effect/i, phase: 'audio' },
+	{ re: /Asset loading complete/i, phase: 'assets-loaded' },
+	{ re: /Backup connection to gameserver .* established/i, phase: 'in-world' },
 ];
 
 function bucketHotPath(key: string): string {
@@ -72,7 +68,7 @@ function bucketHotPath(key: string): string {
 		return 'assets';
 	if (k.includes('sound') || k.includes('.ogg') || k.includes('music'))
 		return 'audio';
-	if (k.includes('minimap') || k.includes('expedition')) return 'map';
+	if (k.includes('minimap')) return 'map';
 	if (k.includes('.config') || k.includes('.ini') || k.includes('options.json'))
 		return 'config';
 	if (k.includes('/packages/') || k.includes('package.json')) return 'pack';
@@ -238,40 +234,10 @@ export function installMemPhase(opts: {
 		void sample('phase', true);
 	};
 
-	const onConsole = (...args: unknown[]) => {
-		const text = args
-			.map((a) => (typeof a === 'string' ? a : ''))
-			.join(' ');
-		// Not our own diagnostics: a mem.tick line lists hot files such as
-		// appearances-*.dat and pinned the phase at "appearances" for the
-		// whole session.
-		if (!text || text.startsWith('[play.diag')) return;
-		for (const rule of PHASE_RULES) {
-			if (rule.re.test(text)) {
-				notePhase(rule.phase, text.replace(/\s+/g, ' ').slice(0, 160));
-				return;
-			}
-		}
-	};
-
-	const origLog = console.log.bind(console);
-	const origInfo = console.info.bind(console);
-	console.log = (...args: unknown[]) => {
-		try {
-			onConsole(...args);
-		} catch {
-			/* ignore */
-		}
-		return origLog(...args);
-	};
-	console.info = (...args: unknown[]) => {
-		try {
-			onConsole(...args);
-		} catch {
-			/* ignore */
-		}
-		return origInfo(...args);
-	};
+	const stopWatching = onConsoleLine((line) => {
+		const rule = PHASE_RULES.find(({ re }) => re.test(line));
+		if (rule) notePhase(rule.phase, line.replace(/\s+/g, ' ').slice(0, 160));
+	});
 
 	const onPageHide = () => {
 		void (async () => {
@@ -294,7 +260,7 @@ export function installMemPhase(opts: {
 			last = s;
 			emit('ready', s, true);
 		})();
-		// Dense window covering world-enter → first expedition use.
+		// Dense window covering world-enter and the first minutes in it.
 		if (denseTimer) clearInterval(denseTimer);
 		let ticks = 0;
 		denseTimer = setInterval(() => {
@@ -315,8 +281,7 @@ export function installMemPhase(opts: {
 		sample,
 		dispose: () => {
 			disposed = true;
-			console.log = origLog;
-			console.info = origInfo;
+			stopWatching();
 			window.removeEventListener('pagehide', onPageHide);
 			if (denseTimer) clearInterval(denseTimer);
 			denseTimer = null;

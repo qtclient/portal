@@ -7,6 +7,8 @@
  * hides it behind "You do not have permission to access the requested resource."
  */
 
+import { reportBrowserCrash } from './crash-report';
+
 const STORAGE_KEY = 'qtcaac.play.diag.v1';
 const BOOT_ID_KEY = 'qtcaac.play.diag.boot';
 /** Dense mem.phase ticks + IME need more headroom before Safari jetsam. */
@@ -200,6 +202,28 @@ function dumpPreviousSession(): void {
 	console.groupEnd();
 }
 
+/**
+ * The previous page of this tab ended without a pagehide while it was on screen:
+ * Safari ended its process (a crash, or its memory limit). The page itself could
+ * not say so; report it with its last breadcrumbs.
+ */
+function reportKilledPage(): void {
+	const prev = state?.prevEvents ?? [];
+	const last = prev.findLast((e) => /^(pagehide|visibility )/.test(e.msg));
+	if (!prev.length || last?.msg === 'pagehide' || last?.msg === 'visibility hidden')
+		return;
+	const tail = prev.slice(-15).map((e) => `+${e.t}ms ${e.msg.slice(0, 600)}`);
+	diagWarn(`previous page was killed at +${prev[prev.length - 1].t}ms`);
+	const revision = prev.find((e) => e.data?.revision)?.data?.revision;
+	reportBrowserCrash({
+		name: 'PageKilled',
+		message: 'The browser ended the page process',
+		stack: tail.join('\n'),
+		stage: 'page-killed',
+		revision: typeof revision === 'string' ? revision : 'unknown',
+	});
+}
+
 function patchFetch(): void {
 	const orig = window.fetch.bind(window);
 	window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -351,6 +375,18 @@ const QT_EXCEPTION_RE = /caught an exception thrown from an event handler/;
  * the Qt event-loop exception (with a JS stack + the lines before it) and
  * storms of one repeated line (a loop the engine is stuck in).
  */
+const consoleListeners = new Set<(line: string) => void>();
+
+/**
+ * Lines the engine prints, without its timestamp. The Emscripten glue keeps the
+ * `console.log` it finds when its script loads, so a wrapper added later (e.g.
+ * once the engine runs) never sees them; this one is in place before.
+ */
+export function onConsoleLine(listener: (line: string) => void): () => void {
+	consoleListeners.add(listener);
+	return () => consoleListeners.delete(listener);
+}
+
 function watchConsole(): void {
 	const recent: string[] = [];
 	const storms = new Map<string, { start: number; count: number; reported: number }>();
@@ -362,6 +398,7 @@ function watchConsole(): void {
 		const first = args[0];
 		if (typeof first !== 'string' || first.startsWith('[play.diag')) return;
 		const line = normalize(first);
+		for (const listener of consoleListeners) listener(line);
 		const t = now();
 		if (QT_EXCEPTION_RE.test(line)) {
 			diagWarn(
@@ -443,6 +480,7 @@ export function installPlayDiag(): () => void {
 	patchFetch();
 	watchResources();
 	watchConsole();
+	reportKilledPage();
 
 	(window as Window & { __qtclientDiag?: unknown }).__qtclientDiag = {
 		dump: () => {
