@@ -39,6 +39,8 @@ export type SiteBrand = {
 	appleTouchIcon: string | null;
 	/** One-line description on the About page; null = generic text. */
 	tagline: string | null;
+	/** Links added to the Community menu (e.g. to the Web Mod's own routes). */
+	communityLinks: { label: string; href: string }[];
 };
 
 export type PackConfig = {
@@ -69,6 +71,7 @@ export const DEFAULT_SITE: SiteBrand = {
 	icons: [{ src: '/favicon.svg', sizes: 'any' }],
 	appleTouchIcon: null,
 	tagline: null,
+	communityLinks: [],
 };
 
 /** Stock qtclient tip identity (CIP names). */

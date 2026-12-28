@@ -25,6 +25,7 @@ export type OtcEventListItem = {
 	displaypriority: number;
 	isseasonal: boolean | number;
 	specialevent: boolean | number;
+	markertype: number | null;
 };
 
 type CrystalEventJson = {
@@ -40,6 +41,7 @@ type CrystalEventJson = {
 		displaypriority?: number;
 		isseasonal?: number | boolean;
 		specialevent?: number | boolean;
+		markertype?: number;
 	};
 };
 
@@ -158,6 +160,8 @@ export async function buildEventSchedule(): Promise<{
 					displaypriority: Number(event.details?.displaypriority ?? 5),
 					isseasonal: event.details?.isseasonal ?? 0,
 					specialevent: event.details?.specialevent ?? 0,
+					// The client drops an event without it; null = a calendar row, not an icon.
+					markertype: event.details?.markertype ?? null,
 				});
 			}
 		} catch (err) {

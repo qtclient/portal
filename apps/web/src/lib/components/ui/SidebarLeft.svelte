@@ -17,6 +17,7 @@
 	import * as publicEnv from '$app/env/public';
 
 	import Button from '#lib/components/ui/Button.svelte';
+	import { pack } from '#lib/pack.js';
 	import { siteHref } from '#lib/siteRouter.js';
 
 	const PUBLIC_DOWNLOAD_URL = publicEnv.PUBLIC_DOWNLOAD_URL || '/download';
@@ -254,6 +255,9 @@
 								<a href={siteHref('community', 'killstatistics')}
 									>{$_('last-kills.title')}</a>
 							</li>
+							{#each pack.site.communityLinks as link (link.href)}
+								<li><a href={link.href}>{link.label}</a></li>
+							{/each}
 						</ul>
 					</nav>
 				</Accordion.ItemContent>
