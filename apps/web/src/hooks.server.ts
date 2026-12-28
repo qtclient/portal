@@ -113,10 +113,11 @@ const coreHandle = (async ({ event, resolve }) => {
 
 	// /play boots WASM in-page — COOP/COEP for SharedArrayBuffer / pthreads.
 	// Swap site-shell (Inter fonts) for play-shell so first paint stays light.
+	// /play/fresh must NOT be isolated: see lib/client/fresh-process.ts.
 	const isPlay =
 		url.pathname === '/play' ||
 		url.pathname === '/play/' ||
-		url.pathname.startsWith('/play/');
+		(url.pathname.startsWith('/play/') && url.pathname !== '/play/fresh');
 
 	const response = await resolve(event, {
 		transformPageChunk: isPlay

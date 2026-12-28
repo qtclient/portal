@@ -24,6 +24,7 @@ import {
 	readEngineFile,
 } from './cip-package.js';
 import { reportBrowserCrash } from './crash-report';
+import { markEngineRan } from './fresh-process';
 import { closeOpfsWriter } from './opfs.js';
 import { createListenerBag, sessionCooldown } from './browser/dom-util';
 import {
@@ -33,6 +34,7 @@ import {
 	reloadForWasmRemount,
 } from './browser/wasm-guard';
 import { installMemPhase, type FsSnap, type HeapMb } from './mem-phase';
+import { updatePageLife } from './page-life';
 import { diag, diagWarn } from './play-diag';
 import {
 	installSafePointerCapture,
@@ -717,6 +719,12 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 		engineStamp: callbacks.engineStamp || null,
 	});
 
+	markEngineRan();
+	updatePageLife({
+		engine: launcherEngine ? 'launcher' : 'tibia',
+		revision: callbacks.revision,
+	});
+
 	const bag = createListenerBag();
 	// Wasm heap + qtclient-fs telemetry (MB). The heap is a fixed reservation;
 	// mallocMaxFootprint is the number that sizes INITIAL_MEMORY.
@@ -1268,6 +1276,7 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 							},
 							{ flush: true },
 						);
+						if (exit.crashed) updatePageLife({ crashed: true });
 						if (!exit.crashed && playTransitionPending()) return;
 						const msg = exit.crashed
 							? crashText(exit.text)

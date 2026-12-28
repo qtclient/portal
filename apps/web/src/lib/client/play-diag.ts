@@ -8,6 +8,12 @@
  */
 
 import { reportBrowserCrash } from './crash-report';
+import {
+	describeLife,
+	type PageLife,
+	readPreviousLife,
+	startPageLife,
+} from './page-life';
 
 const STORAGE_KEY = 'qtcaac.play.diag.v1';
 const BOOT_ID_KEY = 'qtcaac.play.diag.boot';
@@ -207,21 +213,25 @@ function dumpPreviousSession(): void {
  * Safari ended its process (a crash, or its memory limit). The page itself could
  * not say so; report it with its last breadcrumbs.
  */
-function reportKilledPage(): void {
+function reportKilledPage(life: PageLife | null): boolean {
 	const prev = state?.prevEvents ?? [];
 	const last = prev.findLast((e) => /^(pagehide|visibility )/.test(e.msg));
 	if (!prev.length || last?.msg === 'pagehide' || last?.msg === 'visibility hidden')
-		return;
-	const tail = prev.slice(-15).map((e) => `+${e.t}ms ${e.msg.slice(0, 600)}`);
-	diagWarn(`previous page was killed at +${prev[prev.length - 1].t}ms`);
-	const revision = prev.find((e) => e.data?.revision)?.data?.revision;
+		return false;
+	const tail = prev.slice(-25).map((e) => `+${e.t}ms ${e.msg.slice(0, 600)}`);
+	const summary = life ? describeLife(life) : 'no page record';
+	diagWarn(`previous page was killed: ${summary}`);
+	const revision =
+		life?.revision ?? prev.find((e) => e.data?.revision)?.data?.revision;
 	reportBrowserCrash({
 		name: 'PageKilled',
-		message: 'The browser ended the page process',
-		stack: tail.join('\n'),
+		message: `The browser ended the page process (${life?.phase ?? 'unknown phase'})`,
+		stack: [summary, ...tail].join('\n'),
 		stage: 'page-killed',
 		revision: typeof revision === 'string' ? revision : 'unknown',
+		extra: life ?? undefined,
 	});
+	return true;
 }
 
 function patchFetch(): void {
@@ -480,7 +490,17 @@ export function installPlayDiag(): () => void {
 	patchFetch();
 	watchResources();
 	watchConsole();
-	reportKilledPage();
+	const previous = readPreviousLife();
+	const killed = reportKilledPage(previous);
+	const stopLife = startPageLife(
+		killed
+			? 'killed'
+			: !previous
+				? 'none'
+				: previous.crashed
+					? 'crashed'
+					: 'closed',
+	);
 
 	(window as Window & { __qtclientDiag?: unknown }).__qtclientDiag = {
 		dump: () => {
@@ -498,6 +518,7 @@ export function installPlayDiag(): () => void {
 	};
 
 	return () => {
+		stopLife();
 		flushNow();
 	};
 }

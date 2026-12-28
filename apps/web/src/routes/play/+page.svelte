@@ -3,6 +3,7 @@
 
 	import * as publicEnv from '$app/env/public';
 
+	import { takeFreshProcessUrl } from '#lib/client/fresh-process.js';
 	import { diag, installPlayDiag } from '#lib/client/play-diag.js';
 	import {
 		applyProductPlayCss,
@@ -134,6 +135,11 @@
 	}
 
 	onMount(() => {
+		const fresh = takeFreshProcessUrl(location.search);
+		if (fresh) {
+			location.replace(fresh);
+			return;
+		}
 		const removeDiag = installPlayDiag();
 		const removeKeyGuard = installGameKeyGuard();
 		document.documentElement.classList.add('play-mode');

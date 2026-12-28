@@ -13,6 +13,7 @@
  *   (Safari collapses nested console objects when copied).
  */
 
+import { updatePageLife } from './page-life';
 import { diag, diagFlush, onConsoleLine } from './play-diag';
 
 export type HeapMb = {
@@ -157,6 +158,11 @@ export function installMemPhase(opts: {
 
 	const takeSample = async (label: string): Promise<Sample> => {
 		const heap = opts.readHeap();
+		updatePageLife({
+			phase,
+			heapInUseMb: heap.inUse,
+			heapMaxMb: heap.maxFootprint,
+		});
 		let fs: FsSnap | null = null;
 		try {
 			fs = await opts.readFs();
@@ -230,6 +236,8 @@ export function installMemPhase(opts: {
 	const notePhase = (next: string, why: string) => {
 		if (disposed || next === phase) return;
 		phase = next;
+		// Before the sample: entering the world is where the page dies.
+		updatePageLife({ phase });
 		pendingPhaseWhy.push(why.slice(0, 120));
 		void sample('phase', true);
 	};
