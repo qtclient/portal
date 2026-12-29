@@ -12,10 +12,9 @@ const itemsFileFormats = ['.gif', '.png'] as const;
 const NAMES_FILE = 'names.json';
 
 /**
- * Item sprites + names come from the qtclient asset contract: CDN
- * `assets/items/<rev>/<client id>.png` and `names.json` (`{ "<id>": "name" }`),
- * rendered and published by qtclient (`make -C apps/qtclient publish-assets`).
- * Without a qtclient tip, QTCAAC_ITEM_IMAGES_URL points at any image host.
+ * Item sprites + names come from the CDN
+ * `assets/items/<rev>/<client id>.png` and `names.json` (`{ "<id>": "name" }`).
+ * Without that slice, QTCAAC_ITEM_IMAGES_URL points at any image host.
  */
 const slice = new CdnSlice('items', itemsImagesPath);
 

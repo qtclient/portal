@@ -12,8 +12,7 @@ import { cached, loadCdnJson } from '#lib/server/cdnManifest.js';
 import { runtimeAssetBase } from '#lib/server/runtimeEnv.js';
 
 /**
- * Local cache of a CDN `assets/<name>/` slice (rendered by `make extract`,
- * published by `make -C apps/qtclient publish-assets`).
+ * Local cache of a CDN `assets/<name>/` slice.
  *
  * Requires QTCAAC_ASSET_BASE. Entries are pulled on demand from
  * `assets/<name>/<manifest.path>`; the dir is wiped whenever the slice
