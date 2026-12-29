@@ -555,6 +555,50 @@ declare global {
 	}
 }
 
+/** The part of WebGPU used here (TypeScript's DOM library has none). */
+type WebGpuDevice = { lost: Promise<{ message: string }> };
+type WebGpuAdapter = {
+	features: { has(name: string): boolean };
+	requestDevice(descriptor: {
+		requiredFeatures: string[];
+	}): Promise<WebGpuDevice>;
+};
+
+/**
+ * `?qtclient_renderer=webgpu`: the game draws with WebGPU. The page has to
+ * create the device; null means WebGL, also when the browser has no WebGPU.
+ */
+async function requestedWebGpuDevice(): Promise<WebGpuDevice | null> {
+	if (
+		new URLSearchParams(location.search).get('qtclient_renderer') !== 'webgpu'
+	)
+		return null;
+	try {
+		const gpu = (
+			navigator as unknown as {
+				gpu?: { requestAdapter(): Promise<WebGpuAdapter | null> };
+			}
+		).gpu;
+		const adapter = await gpu?.requestAdapter();
+		if (!adapter) {
+			diagWarn('WebGPU not available, using WebGL');
+			return null;
+		}
+		const device = await adapter.requestDevice({
+			requiredFeatures: ['float32-filterable'].filter((f) =>
+				adapter.features.has(f),
+			),
+		});
+		void device.lost.then((lost) =>
+			diagWarn('WebGPU device lost', { message: lost.message }),
+		);
+		return device;
+	} catch (err) {
+		diagWarn('WebGPU failed, using WebGL', { err: String(err) });
+		return null;
+	}
+}
+
 /**
  * Qt /play engines are built with `-sJSPI`. Emscripten's
  * `instrumentWasmImports` does `new WebAssembly.Suspending(...)` — Safari
@@ -671,7 +715,7 @@ function loginEnvironment(opts: TibiaBootOptions): Record<string, string> {
 	try {
 		const q = new URLSearchParams(location.search);
 		const r = q.get('qtclient_renderer');
-		if (r) env.QTCLIENT_RENDERER = r;
+		if (r && r !== 'webgpu') env.QTCLIENT_RENDERER = r;
 		// Diagnostics: Qt logging rules, e.g. ?qtclient_log=sound.music.debug=true
 		// (CipSoft's sound categories; off by default).
 		const log = q.get('qtclient_log');
@@ -767,15 +811,15 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 	/** Safari's console collapses nested objects when copied — put numbers in the msg. */
 	const heapLine = (snap: Record<string, unknown>): string => {
 		const h = (snap.heapMb ?? null) as Record<string, number | null> | null;
-		if (!h) return typeof snap.heap === 'string' ? String(snap.heap) : 'heap=null';
+		if (!h)
+			return typeof snap.heap === 'string' ? String(snap.heap) : 'heap=null';
 		return `inUse=${h.inUse}MB maxFootprint=${h.maxFootprint}MB sbrkTop=${h.sbrkTop}MB reserved=${h.reserved}MB stack=${h.stack}MB`;
 	};
 	const imeLine = (): string => {
 		try {
 			const input = qtInputElements()[0];
 			const vv = window.visualViewport;
-			const kb =
-				!!vv && window.innerHeight - vv.height * vv.scale > 120;
+			const kb = !!vv && window.innerHeight - vv.height * vv.scale > 120;
 			return `kb=${kb} inputMode=${input?.inputMode ?? '?'} type=${input?.type ?? '?'} active=${document.activeElement?.nodeName ?? '?'}`;
 		} catch {
 			return 'ime=?';
@@ -867,9 +911,8 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 			},
 		});
 		bag.defer(() => memPhase.dispose());
-		(
-			globalThis as unknown as { __qtMemPhase?: typeof memPhase }
-		).__qtMemPhase = memPhase;
+		(globalThis as unknown as { __qtMemPhase?: typeof memPhase }).__qtMemPhase =
+			memPhase;
 		// gameUiReady can race ahead of prepareInstance on a warm remount.
 		if (gameUiReadyFired) memPhase.onGameUiReady();
 	};
@@ -893,7 +936,8 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 				source: ev.filename,
 				line: ev.lineno,
 				col: ev.colno,
-				stack: ev.error instanceof Error ? ev.error.stack?.slice(0, 2500) : null,
+				stack:
+					ev.error instanceof Error ? ev.error.stack?.slice(0, 2500) : null,
 				...snap,
 			},
 			{ flush: true },
@@ -1204,6 +1248,9 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 				return instance;
 			};
 
+			const webGpuDevice = launcherEngine
+				? null
+				: await requestedWebGpuDevice();
 			// qtLoad calls entry then callMain. We must prepare FS after
 			// createWasm resolves and before callMain — wrap entry, but keep
 			// the createWasm path identical to bare tibia.html (no module /
@@ -1220,6 +1267,7 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 				},
 				mainScriptUrlOrBlob,
 				thisProgram,
+				...(webGpuDevice ? { preinitializedWebGPUDevice: webGpuDevice } : {}),
 				// Do NOT use qt.module — qtloader's `async instantiateWasm`
 				// returns a Promise that Emscripten waits on forever while also
 				// using successCallback (runDeps stuck at wasm-instantiate).
@@ -1255,10 +1303,13 @@ export function bootTibia(callbacks: TibiaBootOptions): TibiaBootHandle {
 						return prepareInstance(instance, config);
 					},
 					containerElements: [screen],
-					environment: loginEnvironment({
-						...callbacks,
-						skipLauncher: launcherEngine ? false : callbacks.skipLauncher,
-					}),
+					environment: {
+						...loginEnvironment({
+							...callbacks,
+							skipLauncher: launcherEngine ? false : callbacks.skipLauncher,
+						}),
+						...(webGpuDevice ? { QSG_RHI_BACKEND: 'webgpu' } : {}),
+					},
 					onLoaded: () => {
 						diag('qt onLoaded', { launcherEngine });
 						callbacks.onStatus?.('Ready', 100);
